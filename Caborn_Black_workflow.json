@@ -1,0 +1,180 @@
+{
+  "workflow": {
+    "unique_name": "definition_workflow_carbon_black_integration_001",
+    "name": "Carbon Black Integration with Cisco XDR",
+    "title": "Carbon Black Integration with Cisco XDR",
+    "type": "generic.workflow",
+    "base_type": "workflow",
+    "description": "Automated workflow to ingest Carbon Black alerts into Cisco XDR and create/update incidents",
+    "properties": {
+      "atomic": {
+        "is_atomic": false
+      },
+      "automation_rules": {
+        "type": [
+          "schedule.rule_schedule"
+        ]
+      },
+      "delete_workflow_instance": false,
+      "display_name": "Carbon Black Integration with Cisco XDR",
+      "runtime_user": {}
+    },
+    "object_type": "definition_workflow",
+    "actions": [
+      {
+        "unique_name": "definition_activity_query_carbon_black_alerts",
+        "name": "Query Carbon Black Alerts",
+        "title": "Query Carbon Black Alerts",
+        "type": "http_request",
+        "base_type": "activity",
+        "properties": {
+          "method": "GET",
+          "url": "https://<carbonblack_api_endpoint>/alerts",
+          "headers": {
+            "Authorization": "Bearer <API_TOKEN>"
+          },
+          "params": {
+            "status": "new",
+            "limit": 50
+          },
+          "output": "carbonBlackAlerts",
+          "continue_on_failure": false,
+          "display_name": "Query Carbon Black Alerts",
+          "skip_execution": false
+        },
+        "object_type": "definition_activity"
+      },
+      {
+        "unique_name": "definition_activity_parse_alerts",
+        "name": "Parse Alerts",
+        "title": "Parse Alerts",
+        "type": "script",
+        "base_type": "activity",
+        "properties": {
+          "script": "parse carbonBlackAlerts JSON and extract relevant fields (alert ID, severity, source IP, description, timestamp)",
+          "continue_on_failure": false,
+          "display_name": "Parse Alerts",
+          "skip_execution": false
+        },
+        "object_type": "definition_activity"
+      },
+      {
+        "unique_name": "definition_activity_check_existing_incidents",
+        "name": "Check for Existing XDR Incidents",
+        "title": "Check for Existing XDR Incidents",
+        "type": "xdr_api_call",
+        "base_type": "activity",
+        "properties": {
+          "method": "GET",
+          "endpoint": "/incidents",
+          "params": {
+            "filter": "source=CarbonBlack AND alert_id={{alert_id}}"
+          },
+          "output": "existingIncidents",
+          "continue_on_failure": false,
+          "display_name": "Check for Existing XDR Incidents",
+          "skip_execution": false
+        },
+        "object_type": "definition_activity"
+      },
+      {
+        "unique_name": "definition_activity_create_or_update_incident",
+        "name": "Create or Update Incident",
+        "title": "Create or Update Incident",
+        "type": "logic.if_else",
+        "base_type": "activity",
+        "properties": {
+          "continue_on_failure": false,
+          "display_name": "Create or Update Incident",
+          "skip_execution": false
+        },
+        "object_type": "definition_activity",
+        "blocks": [
+          {
+            "unique_name": "definition_activity_create_incident_branch",
+            "name": "Create Incident Branch",
+            "title": "Create Incident Branch",
+            "type": "logic.condition_block",
+            "base_type": "activity",
+            "properties": {
+              "condition": {
+                "left_operand": "$activity.definition_activity_check_existing_incidents.output.existingIncidents$",
+                "operator": "eq",
+                "right_operand": "[]"
+              },
+              "continue_on_failure": false,
+              "display_name": "Create Incident Branch",
+              "skip_execution": false
+            },
+            "object_type": "definition_activity",
+            "actions": [
+              {
+                "unique_name": "definition_activity_create_xdr_incident",
+                "name": "Create XDR Incident",
+                "title": "Create XDR Incident",
+                "type": "xdr_api_call",
+                "base_type": "activity",
+                "properties": {
+                  "method": "POST",
+                  "endpoint": "/incidents",
+                  "body": {
+                    "title": "Carbon Black Alert: {{alert_id}}",
+                    "description": "{{description}}",
+                    "severity": "{{severity}}",
+                    "source_ip": "{{source_ip}}",
+                    "timestamp": "{{timestamp}}",
+                    "source": "CarbonBlack",
+                    "alert_id": "{{alert_id}}"
+                  },
+                  "continue_on_failure": false,
+                  "display_name": "Create XDR Incident",
+                  "skip_execution": false
+                },
+                "object_type": "definition_activity"
+              }
+            ]
+          },
+          {
+            "unique_name": "definition_activity_update_incident_branch",
+            "name": "Update Incident Branch",
+            "title": "Update Incident Branch",
+            "type": "logic.condition_block",
+            "base_type": "activity",
+            "properties": {
+              "condition": {
+                "left_operand": "$activity.definition_activity_check_existing_incidents.output.existingIncidents$",
+                "operator": "ne",
+                "right_operand": "[]"
+              },
+              "continue_on_failure": false,
+              "display_name": "Update Incident Branch",
+              "skip_execution": false
+            },
+            "object_type": "definition_activity",
+            "actions": [
+              {
+                "unique_name": "definition_activity_update_existing_incident",
+                "name": "Update Existing Incident",
+                "title": "Update Existing Incident",
+                "type": "xdr_api_call",
+                "base_type": "activity",
+                "properties": {
+                  "method": "PATCH",
+                  "endpoint": "/incidents/{{existingIncidents[0].id}}",
+                  "body": {
+                    "last_updated": "{{timestamp}}",
+                    "additional_info": "New alert data appended"
+                  },
+                  "continue_on_failure": false,
+                  "display_name": "Update Existing Incident",
+                  "skip_execution": false
+                },
+                "object_type": "definition_activity"
+              }
+            ]
+          }
+        ]
+      }
+    ]
+  }
+}
